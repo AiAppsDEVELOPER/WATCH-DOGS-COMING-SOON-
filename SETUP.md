@@ -5,6 +5,20 @@ Do the steps in order. **The live v1 app keeps working until step 9.**
 
 ---
 
+## No GitHub Actions? Use Google Cloud Shell instead
+If GitHub won't start the Actions workflows, do every step from **shell.cloud.google.com** (free, works on a phone):
+```
+git clone https://github.com/AiAppsDEVELOPER/WATCH-DOGS-COMING-SOON-.git wd && cd wd
+bash scripts/cloudshell.sh check                 # all tests
+bash scripts/cloudshell.sh deploy-functions      # step 4
+bash scripts/cloudshell.sh setup you@example.com # step 5
+bash scripts/cloudshell.sh migrate-dry           # step 6.1
+bash scripts/cloudshell.sh migrate               # step 6.2
+bash scripts/cloudshell.sh go-live               # step 9.1 (when you're ready to switch)
+```
+It asks you to sign in once and for the Gmail app password the first time. You still need the Blaze plan (step 2).
+For the website, link Netlify to the repo (step 9.2) — Netlify builds it on its own servers, not GitHub's.
+
 ## 1. Put the code on GitHub
 1. Create a **private** repository named `apex-watch-dogs` on github.com.
 2. Upload the contents of this folder to it (or ask Claude to push it for you once the repo exists).
