@@ -1,0 +1,68 @@
+# Deploys Cloud Functions, security rules and indexes to Firebase.
+# Run it from GitHub → Actions → "Deploy Firebase" → Run workflow.
+# Needs the repo secret FIREBASE_SERVICE_ACCOUNT (see SETUP.md, step 3).
+name: Deploy Firebase
+
+on:
+  workflow_dispatch:
+    inputs:
+      what:
+        description: What to deploy
+        type: choice
+        default: functions,firestore,storage
+        options:
+          - functions,firestore,storage
+          - functions
+          - firestore,storage
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci || npm install
+      - name: Write functions settings
+        run: |
+          cat > functions/.env <<ENV
+          FUNCTIONS_REGION=${{ vars.FUNCTIONS_REGION || 'us-central1' }}
+          APP_URL=${{ vars.APP_URL || 'https://apexwatchdogs.netlify.app' }}
+          LEGACY_WEB_API_KEY=${{ vars.LEGACY_WEB_API_KEY }}
+          SMTP_HOST=${{ vars.SMTP_HOST || 'smtp.gmail.com' }}
+          SMTP_PORT=${{ vars.SMTP_PORT || '465' }}
+          MAIL_FROM_NAME=${{ vars.MAIL_FROM_NAME || 'Apex Watch Dogs' }}
+          BACKUP_BUCKET=${{ vars.BACKUP_BUCKET }}
+          ENFORCE_APP_CHECK=${{ vars.ENFORCE_APP_CHECK || 'false' }}
+          ENV
+      - name: Build functions
+        run: npm run build -w functions
+      - uses: google-github-actions/auth@v2
+        with:
+          credentials_json: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+      - uses: google-github-actions/setup-gcloud@v2
+      - name: Make sure the secrets exist (email login + secure-tag keys)
+        env:
+          PROJECT: ${{ vars.FIREBASE_PROJECT_ID || 'apex-watch-dogs-45c00' }}
+          SMTP_USER: ${{ secrets.SMTP_USER }}
+          SMTP_PASS: ${{ secrets.SMTP_PASS }}
+        run: |
+          gcloud services enable secretmanager.googleapis.com --project "$PROJECT"
+          put() { # name value — creates the secret or adds a new version when the value changed
+            if ! gcloud secrets describe "$1" --project "$PROJECT" >/dev/null 2>&1; then
+              printf '%s' "$2" | gcloud secrets create "$1" --data-file=- --replication-policy=automatic --project "$PROJECT"
+            elif [ -n "$3" ]; then
+              printf '%s' "$2" | gcloud secrets versions add "$1" --data-file=- --project "$PROJECT"
+            fi
+          }
+          # email: taken from the GitHub secrets every deploy (so changing them there updates Firebase)
+          put SMTP_USER "${SMTP_USER:-not-set@example.com}" update
+          put SMTP_PASS "${SMTP_PASS:-not-set}" update
+          # secure-tag keys: made once, at random, and never printed. View them in Google Cloud → Secret Manager
+          # when you program NTAG 424 DNA tags.
+          put SUN_META_KEY "$(openssl rand -hex 16)"
+          put SUN_FILE_KEY "$(openssl rand -hex 16)"
+      - name: Deploy
+        run: npx firebase-tools@13 deploy --only ${{ inputs.what }} --project ${{ vars.FIREBASE_PROJECT_ID || 'apex-watch-dogs-45c00' }} --force --non-interactive

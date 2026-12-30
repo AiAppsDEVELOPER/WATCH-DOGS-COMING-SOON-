@@ -1,0 +1,72 @@
+rules_version = '2';
+// Apex Watch Dogs v2 — Firebase Storage rules (photos and signatures)
+// Copyright (c) 2026 Eddy Alvarado. All rights reserved.
+//
+// Every file sits under companies/{cid}/sites/{sid}/..., so the same sign-in token checks as Firestore apply.
+// Photos are write-once: nobody can replace or delete evidence from the app. Cloud Functions
+// (Admin SDK) clean up old checkpoint photos.
+
+service firebase.storage {
+  match /b/{bucket}/o {
+
+    function signedIn() { return request.auth != null && request.auth.token.cid is string; }
+    function tok() { return request.auth.token; }
+    function inCompany(cid) { return signedIn() && tok().cid == cid; }
+    function role() { return tok().role; }
+    function seesAllSites(cid) { return inCompany(cid) && role() in ['admin', 'manager']; }
+    function assigned(cid, sid) { return inCompany(cid) && tok().sites is list && sid in tok().sites; }
+    function onSite(cid, sid) { return seesAllSites(cid) || assigned(cid, sid); }
+    function staffOn(cid, sid) { return assigned(cid, sid) && role() in ['supervisor', 'officer']; }
+    function manages(cid, sid) { return seesAllSites(cid) || (assigned(cid, sid) && role() == 'supervisor'); }
+    function isClient() { return role() == 'client'; }
+
+    function isPhoto(maxBytes) {
+      return request.resource.size > 0
+        && request.resource.size <= maxBytes
+        && request.resource.contentType.matches('image/(jpeg|png|webp)');
+    }
+    function taggedByMe() {
+      return request.resource.metadata != null && request.resource.metadata.uploadedBy == request.auth.uid;
+    }
+    function safeName(file) { return file.matches('^[A-Za-z0-9_.-]{1,80}$'); }
+
+    // report photos and signatures: reports/{reportClientId}/{file}
+    // Uploaded before the report itself arrives (works with the offline queue).
+    match /companies/{cid}/sites/{sid}/reports/{rid}/{file} {
+      allow read: if (onSite(cid, sid) && !isClient())
+        || (onSite(cid, sid) && isClient()
+            && firestore.get(/databases/(default)/documents/companies/$(cid)/sites/$(sid)/reports/$(rid)).data.clientVisible == true);
+      allow create: if staffOn(cid, sid) && safeName(file) && isPhoto(4 * 1024 * 1024) && taggedByMe();
+      allow update, delete: if false;
+    }
+
+    // photo taken right after a checkpoint scan: scans/{scanClientId}/{file}
+    match /companies/{cid}/sites/{sid}/scans/{scanId}/{file} {
+      allow read: if onSite(cid, sid);
+      allow create: if staffOn(cid, sid) && safeName(file) && isPhoto(4 * 1024 * 1024) && taggedByMe();
+      allow update, delete: if false;
+    }
+
+    // reference photo of where a checkpoint tag is mounted
+    match /companies/{cid}/sites/{sid}/checkpoints/{cpId}/{file} {
+      allow read: if onSite(cid, sid) && !isClient();
+      allow create, update: if manages(cid, sid) && safeName(file) && isPhoto(4 * 1024 * 1024);
+      allow delete: if manages(cid, sid);
+    }
+
+    // PDF exports: only reachable through the short-lived link exportReportPdf returns
+    match /companies/{cid}/sites/{sid}/exports/{file} {
+      allow read, write: if false;
+    }
+
+    // company logo
+    match /companies/{cid}/branding/{file} {
+      allow read: if inCompany(cid);
+      allow write: if inCompany(cid) && role() == 'admin' && isPhoto(1024 * 1024);
+    }
+
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}

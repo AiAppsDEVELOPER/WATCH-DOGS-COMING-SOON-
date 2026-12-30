@@ -1,0 +1,21 @@
+{
+  "name": "@awd/scripts",
+  "version": "2.0.0",
+  "private": true,
+  "description": "Apex Watch Dogs v2 — one-time setup and v1 → v2 data migration",
+  "type": "module",
+  "scripts": {
+    "setup": "tsx setup.ts",
+    "migrate": "tsx migrate-v1.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "firebase-admin": "^12.7.0",
+    "zod": "^3.23.8"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.2",
+    "tsx": "^4.19.2",
+    "typescript": "^5.6.3"
+  }
+}

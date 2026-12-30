@@ -1,0 +1,49 @@
+# Apex Watch Dogs v2 — checks that run in GitHub's cloud on every push (no computer needed).
+# GitHub → your repo → Actions tab shows ✔ / ✘ for each part.
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  build-and-test:
+    name: Types, unit tests and builds
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci || npm install
+      - name: Type checks (shared, functions, app, scripts)
+        run: npm run typecheck
+      - name: Unit tests (shared 14, functions 30, app 2)
+        run: npm test
+      - name: Build Cloud Functions
+        run: npm run build -w functions
+      - name: Build web app
+        run: npm run build -w apps/web
+
+  rules:
+    name: Security rules (Firestore + Storage emulator)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/firebase/emulators
+          key: firebase-emulators-${{ runner.os }}-v1
+      - run: npm ci || npm install
+      - name: Try to break the rules as every role
+        working-directory: tests/rules
+        run: npx firebase emulators:exec --config ../../firebase.json --only firestore,storage --project demo-awd "npx vitest run"

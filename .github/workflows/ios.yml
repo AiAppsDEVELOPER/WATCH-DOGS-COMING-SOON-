@@ -1,0 +1,26 @@
+# Checks the iPhone app compiles (on a Mac in GitHub's cloud). Publishing to the App Store / TestFlight also
+# needs an Apple Developer account and signing certificates — see SETUP.md, step 8.
+name: iPhone app (build check)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci || npm install
+      - name: Build web app and copy it into iOS
+        working-directory: apps/web
+        run: npm run build && npx cap sync ios
+      - name: Install iOS libraries
+        working-directory: apps/web/ios/App
+        run: pod install
+      - name: Compile for the simulator (no signing)
+        working-directory: apps/web/ios/App
+        run: xcodebuild -workspace App.xcworkspace -scheme App -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build | tail -50

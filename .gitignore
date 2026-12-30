@@ -1,0 +1,11 @@
+node_modules/
+dist/
+lib/
+.firebase/
+*.log
+.env
+.env.local
+service-account*.json
+apps/web/android/app/build/
+apps/web/ios/App/Pods/
+.DS_Store

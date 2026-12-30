@@ -1,0 +1,47 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@font-face { font-family: 'Chakra Petch'; font-weight: 500; font-display: swap; src: url('/fonts/chakra-petch-latin-500-normal.woff2') format('woff2'); }
+@font-face { font-family: 'Chakra Petch'; font-weight: 600; font-display: swap; src: url('/fonts/chakra-petch-latin-600-normal.woff2') format('woff2'); }
+@font-face { font-family: 'Chakra Petch'; font-weight: 700; font-display: swap; src: url('/fonts/chakra-petch-latin-700-normal.woff2') format('woff2'); }
+@font-face { font-family: 'Barlow'; font-weight: 400; font-display: swap; src: url('/fonts/barlow-latin-400-normal.woff2') format('woff2'); }
+@font-face { font-family: 'Barlow'; font-weight: 500; font-display: swap; src: url('/fonts/barlow-latin-500-normal.woff2') format('woff2'); }
+@font-face { font-family: 'Barlow'; font-weight: 600; font-display: swap; src: url('/fonts/barlow-latin-600-normal.woff2') format('woff2'); }
+@font-face { font-family: 'Barlow'; font-weight: 700; font-display: swap; src: url('/fonts/barlow-latin-700-normal.woff2') format('woff2'); }
+
+html, body, #root { height: 100%; }
+body {
+  font-family: Barlow, system-ui, sans-serif;
+  -webkit-tap-highlight-color: transparent;
+  overscroll-behavior-y: none;
+  background:
+    radial-gradient(1200px 600px at 50% -200px, rgba(200, 16, 46, 0.10), transparent 60%),
+    #0E1217;
+}
+
+@layer components {
+  .hud-panel {
+    @apply relative rounded-lg border border-ink-700 bg-ink-900/90;
+    box-shadow: inset 0 1px 0 rgba(255,255,255,0.03);
+  }
+  .hud-panel::before {
+    content: '';
+    @apply pointer-events-none absolute left-0 top-0 h-3 w-3 border-l-2 border-t-2 border-apex/70 rounded-tl-lg;
+  }
+  .hud-label { @apply font-hud text-[11px] font-semibold uppercase tracking-[0.18em] text-silver-dim; }
+  .hud-title { @apply font-hud font-bold uppercase tracking-wider text-white; }
+  .field { @apply w-full rounded-md border border-ink-600 bg-ink-950 px-3 py-2.5 text-base text-white placeholder:text-slate-500 outline-none focus:border-apex focus:ring-1 focus:ring-apex; }
+  .btn { @apply inline-flex items-center justify-center gap-2 rounded-md px-4 py-2.5 font-hud text-sm font-semibold uppercase tracking-wider transition active:scale-[0.98] disabled:opacity-50 disabled:pointer-events-none; }
+  .btn-primary { @apply btn bg-apex text-white hover:bg-apex-light; }
+  .btn-ghost { @apply btn border border-ink-600 bg-ink-800 text-slate-100 hover:border-silver-dim; }
+  .btn-danger { @apply btn bg-red-700 text-white hover:bg-red-600; }
+  .chip { @apply inline-flex items-center rounded px-2 py-0.5 font-hud text-[11px] font-semibold uppercase tracking-wider; }
+}
+
+.safe-top { padding-top: env(safe-area-inset-top); }
+.safe-bottom { padding-bottom: env(safe-area-inset-bottom); }
+
+@keyframes pulse-ring { 0% { transform: scale(0.9); opacity: 0.8; } 100% { transform: scale(1.4); opacity: 0; } }
+.pulse-ring { animation: pulse-ring 1.6s ease-out infinite; }
+@media (prefers-reduced-motion: reduce) { .pulse-ring { animation: none; } }

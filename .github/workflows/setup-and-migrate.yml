@@ -1,0 +1,55 @@
+# One-time jobs: first-time setup (company, admin, report forms) and moving v1 data into v2.
+# Run from GitHub → Actions → "Setup and migrate" → Run workflow.
+name: Setup and migrate
+
+on:
+  workflow_dispatch:
+    inputs:
+      job:
+        description: What to run
+        type: choice
+        default: setup
+        options:
+          - setup
+          - migrate (dry run — only counts)
+          - migrate (write)
+      admin_email:
+        description: Admin email (setup only)
+        required: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    env:
+      FIREBASE_PROJECT_ID: ${{ vars.FIREBASE_PROJECT_ID || 'apex-watch-dogs-45c00' }}
+      GCLOUD_PROJECT: ${{ vars.FIREBASE_PROJECT_ID || 'apex-watch-dogs-45c00' }}
+      STORAGE_BUCKET: ${{ vars.STORAGE_BUCKET || 'apex-watch-dogs-45c00.firebasestorage.app' }}
+      COMPANY_ID: apex
+      COMPANY_NAME: Apex Secured Solutions
+      COMPANY_CODE: APEX
+      APP_URL: ${{ vars.APP_URL || 'https://apexwatchdogs.netlify.app' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci || npm install
+      - uses: google-github-actions/auth@v2
+        with:
+          credentials_json: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+      - name: Setup
+        if: inputs.job == 'setup'
+        env:
+          ADMIN_EMAIL: ${{ inputs.admin_email }}
+        run: npm run setup -w scripts
+      - name: Migrate (dry run)
+        if: startsWith(inputs.job, 'migrate (dry')
+        env:
+          DRY_RUN: 'true'
+        run: npm run migrate -w scripts
+      - name: Migrate (write)
+        if: inputs.job == 'migrate (write)'
+        env:
+          DRY_RUN: 'false'
+        run: npm run migrate -w scripts

@@ -1,0 +1,62 @@
+# Builds the Android app. Download it from the run's "Artifacts" section.
+# Without signing secrets you get a debug APK (installs directly on test phones).
+# With ANDROID_KEYSTORE_BASE64 / ANDROID_KEYSTORE_PASSWORD / ANDROID_KEY_ALIAS / ANDROID_KEY_PASSWORD you also get a
+# signed .aab for Google Play (see SETUP.md, step 7).
+name: Android app
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      HAS_PUSH: ${{ secrets.GOOGLE_SERVICES_JSON != '' }}
+      HAS_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - run: npm ci || npm install
+      - name: Push alerts config (optional)
+        if: env.HAS_PUSH == 'true'
+        run: |
+          echo '${{ secrets.GOOGLE_SERVICES_JSON }}' > apps/web/android/app/google-services.json
+          echo "VITE_PUSH_ENABLED=true" >> apps/web/.env.production
+      - name: Build web app and copy it into Android
+        working-directory: apps/web
+        run: npm run build && npx cap sync android
+      - name: Debug APK
+        working-directory: apps/web/android
+        run: ./gradlew assembleDebug --no-daemon
+      - uses: actions/upload-artifact@v4
+        with:
+          name: watch-dogs-debug-apk
+          path: apps/web/android/app/build/outputs/apk/debug/*.apk
+      - name: Signed release bundle for Google Play
+        if: env.HAS_KEYSTORE == 'true'
+        working-directory: apps/web/android
+        env:
+          KS_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          echo '${{ secrets.ANDROID_KEYSTORE_BASE64 }}' | base64 -d > release.keystore
+          ./gradlew bundleRelease --no-daemon \
+            -Pandroid.injected.signing.store.file=$PWD/release.keystore \
+            -Pandroid.injected.signing.store.password="$KS_PASS" \
+            -Pandroid.injected.signing.key.alias="$KEY_ALIAS" \
+            -Pandroid.injected.signing.key.password="$KEY_PASS"
+      - uses: actions/upload-artifact@v4
+        if: env.HAS_KEYSTORE == 'true'
+        with:
+          name: watch-dogs-release-aab
+          path: apps/web/android/app/build/outputs/bundle/release/*.aab

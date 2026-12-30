@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="38%" r="75%">
+      <stop offset="0" stop-color="#2A3440"/><stop offset=".55" stop-color="#151B22"/><stop offset="1" stop-color="#0A0D11"/>
+    </radialGradient>
+    <linearGradient id="chrome" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF"/><stop offset=".45" stop-color="#C9D1DA"/><stop offset=".55" stop-color="#7E8A97"/><stop offset="1" stop-color="#D9E0E7"/>
+    </linearGradient>
+    <linearGradient id="chromeSide" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#9AA6B2"/><stop offset=".5" stop-color="#F4F7FA"/><stop offset="1" stop-color="#8994A0"/>
+    </linearGradient>
+    <linearGradient id="red" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FF5A63"/><stop offset="1" stop-color="#C8141E"/>
+    </linearGradient>
+    <filter id="glow" x="-50%" y="-50%" width="200%" height="200%">
+      <feGaussianBlur stdDeviation="14" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+    <pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse"><path d="M32 0H0V32" fill="none" stroke="#D3DAE2" stroke-opacity=".05" stroke-width="2"/></pattern>
+  </defs>
+  <rect width="1024" height="1024" fill="url(#bg)"/>
+  <rect width="1024" height="1024" fill="url(#grid)"/>
+  <!-- shield (cut corners, chevron top) -->
+  <g id="mark">
+    <path d="M512 150 L800 248 L800 520 C800 690 680 800 512 878 C344 800 224 690 224 520 L224 248 Z" fill="#0E1217" stroke="url(#chromeSide)" stroke-width="30" stroke-linejoin="miter"/>
+    <path d="M512 196 L762 280 L762 520 C762 668 660 764 512 834 C364 764 262 668 262 520 L262 280 Z" fill="none" stroke="#E0262F" stroke-opacity=".55" stroke-width="5"/>
+    <!-- reticle -->
+    <g filter="url(#glow)">
+      <circle cx="512" cy="520" r="176" fill="none" stroke="url(#red)" stroke-width="26"/>
+    </g>
+    <circle cx="512" cy="520" r="128" fill="none" stroke="#3E4A58" stroke-width="6" stroke-dasharray="6 14"/>
+    <g stroke="#D3DAE2" stroke-width="22" stroke-linecap="square">
+      <line x1="512" y1="300" x2="512" y2="360"/><line x1="512" y1="680" x2="512" y2="740"/>
+      <line x1="292" y1="520" x2="352" y2="520"/><line x1="672" y1="520" x2="732" y2="520"/>
+    </g>
+    <!-- apex chevron "A" -->
+    <path d="M512 392 L620 606 L566 606 L512 494 L458 606 L404 606 Z" fill="url(#chrome)"/>
+    <path d="M466 640 L512 594 L558 640 L536 640 L512 616 L488 640 Z" fill="#FF4552"/>
+  </g>
+</svg>

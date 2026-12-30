@@ -1,0 +1,305 @@
+rules_version = '2';
+// Apex Watch Dogs v2 — Firestore security rules
+// Copyright (c) 2026 Eddy Alvarado. All rights reserved.
+//
+// Who someone is comes from their sign-in token, stamped by Cloud Functions only:
+//   token.cid   company id          token.role  admin | manager | supervisor | officer | client
+//   token.sites assigned property ids (empty for admin/manager, who see every property)
+// Reading the token costs nothing, unlike looking the user up on every check.
+//
+// Anything that must be checked deeply (scans, reports, panic alerts) goes through the inbox:
+// the phone may only drop an item there, and a Cloud Function writes the real record.
+// Cloud Functions use the Admin SDK, which these rules don't apply to.
+// Everything not listed here is denied, including the whole _private collection.
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    /* ------------------------------ who is asking ----------------------------- */
+    function signedIn() { return request.auth != null && request.auth.token.cid is string; }
+    function tok() { return request.auth.token; }
+    function inCompany(cid) { return signedIn() && tok().cid == cid; }
+    function role() { return tok().role; }
+    function seesAllSites(cid) { return inCompany(cid) && role() in ['admin', 'manager']; }
+    function isAdmin(cid) { return inCompany(cid) && role() == 'admin'; }
+    function assigned(cid, sid) { return inCompany(cid) && tok().sites is list && sid in tok().sites; }
+    function onSite(cid, sid) { return seesAllSites(cid) || assigned(cid, sid); }
+    function staffOn(cid, sid) { return assigned(cid, sid) && role() in ['supervisor', 'officer']; }
+    function manages(cid, sid) { return seesAllSites(cid) || (assigned(cid, sid) && role() == 'supervisor'); }
+    function isClient() { return role() == 'client'; }
+    function teamOn(cid, sid) { return onSite(cid, sid) && !isClient(); }
+    function me() { return request.auth.uid; }
+
+    // A deactivated user's token keeps working for up to an hour. Writes check this list
+    // (filled by the deactivateUser function) so they're cut off at once.
+    function notDisabled(cid) {
+      return !exists(/databases/$(database)/documents/companies/$(cid)/disabled/$(me()));
+    }
+
+    /* ------------------------------ data helpers ------------------------------ */
+    function data() { return request.resource.data; }
+    function keysOnly(allowed) { return data().keys().hasOnly(allowed); }
+    function keysAll(required) { return data().keys().hasAll(required); }
+    function changedOnly(allowed) { return data().diff(resource.data).affectedKeys().hasOnly(allowed); }
+    function str(v, min, max) { return v is string && v.size() >= min && v.size() <= max; }
+    function optStr(field, max) { return !(field in data()) || str(data()[field], 0, max); }
+    function now(v) { return v == request.time; }
+
+    /* ================================= company ================================ */
+    match /companies/{cid} {
+      allow get: if inCompany(cid);
+      allow list, write: if false; // created and changed by Cloud Functions only
+
+      match /users/{uid} {
+        allow get: if inCompany(cid) && (me() == uid || seesAllSites(cid));
+        allow list: if seesAllSites(cid);
+        allow write: if false; // createUser / updateUser functions keep tokens in step
+      }
+
+      match /disabled/{uid} {
+        allow read, write: if false;
+      }
+
+      match /reportTemplates/{tid} {
+        allow read: if inCompany(cid) && !isClient();
+        allow write: if false; // publishTemplate function checks and versions templates
+
+        match /versions/{v} {
+          allow read: if inCompany(cid) && !isClient();
+          allow write: if false;
+        }
+      }
+
+      match /auditLog/{id} {
+        allow read: if isAdmin(cid);
+        allow write: if false;
+      }
+
+      // ---------------------------------------------------------------- inbox
+      // The phone writes companies/{cid}/inbox/{clientId}. Works with no signal: the Firestore SDK
+      // keeps it and sends it later; createdAt still becomes the server's time when it arrives.
+      match /inbox/{id} {
+        allow create: if staffOn(cid, data().siteId)
+          && id.matches('^[A-Za-z0-9_-]{16,64}$')
+          && keysOnly(['kind', 'uid', 'siteId', 'payload', 'status', 'createdAt'])
+          && keysAll(['kind', 'uid', 'siteId', 'payload', 'status', 'createdAt'])
+          && data().kind in ['scan', 'report', 'alert', 'scanPhoto']
+          && data().uid == me()
+          && data().status == 'pending'
+          && now(data().createdAt)
+          && data().payload is map
+          && data().payload.siteId == data().siteId
+          && notDisabled(cid);
+        // the officer's app watches its own items to show "sent" / "rejected: reason"
+        allow get: if inCompany(cid) && resource.data.uid == me();
+        allow list: if inCompany(cid) && (resource.data.uid == me() || manages(cid, resource.data.siteId));
+        allow update, delete: if false;
+      }
+
+      /* ================================ property =============================== */
+      match /sites/{sid} {
+        allow get: if onSite(cid, sid);
+        allow list: if seesAllSites(cid);
+        // admins and account managers edit property settings; the team list is server-written
+        allow create: if seesAllSites(cid)
+          && str(data().name, 1, 80)
+          && !('team' in data())
+          && notDisabled(cid);
+        allow update: if seesAllSites(cid)
+          && str(data().name, 1, 80)
+          && !('team' in data().diff(resource.data).affectedKeys())
+          && notDisabled(cid);
+        allow delete: if false; // turn a property off with active: false
+
+        // ------------------------------------------------------------ checkpoints
+        match /checkpoints/{cpId} {
+          allow read: if onSite(cid, sid);
+          allow create: if manages(cid, sid)
+            && data().siteId == sid
+            && str(data().name, 1, 80)
+            && data().tagType in ['uid', 'sun']
+            && (data().tagType == 'sun' || (data().tagUid is string && data().tagUid.matches('^([0-9A-F]{8}|[0-9A-F]{14}|[0-9A-F]{20})$')))
+            && !('sunCounter' in data()) && !('lastScanAt' in data()) && !('lastScanBy' in data())
+            && notDisabled(cid);
+          allow update: if manages(cid, sid)
+            && data().siteId == sid
+            && str(data().name, 1, 80)
+            && changedOnly(['name', 'tagType', 'tagUid', 'lat', 'lng', 'instructions', 'requirePhoto', 'active', 'updatedAt'])
+            && data().tagType in ['uid', 'sun']
+            && (data().tagType == 'sun' || (data().tagUid is string && data().tagUid.matches('^([0-9A-F]{8}|[0-9A-F]{14}|[0-9A-F]{20})$')))
+            && notDisabled(cid);
+          allow delete: if false; // set active: false so old scans keep their checkpoint
+        }
+
+        // ------------------------------------------------------------------ tours
+        match /tours/{tourId} {
+          allow read: if teamOn(cid, sid);
+          allow create, update: if manages(cid, sid)
+            && data().siteId == sid
+            && str(data().name, 1, 80)
+            && data().checkpointIds is list
+            && data().checkpointIds.size() >= 1 && data().checkpointIds.size() <= 100
+            && notDisabled(cid);
+          allow delete: if false;
+        }
+
+        // ---------------------------------- server-written records (read only here)
+        match /tourRuns/{id} { allow read: if onSite(cid, sid); allow write: if false; }
+        match /scans/{id} { allow read: if onSite(cid, sid); allow write: if false; }
+        match /shiftSummaries/{id} { allow read: if onSite(cid, sid); allow write: if false; }
+        match /alerts/{id} {
+          allow read: if manages(cid, sid) || (staffOn(cid, sid) && resource.data.officerId == me());
+          allow write: if false; // cancelAlert / resolveAlert functions
+        }
+
+        // ---------------------------------------------------------------- reports
+        // Clients only see reports marked client-visible. Their queries must filter on it.
+        match /reports/{rid} {
+          allow read: if teamOn(cid, sid)
+            || (onSite(cid, sid) && isClient() && resource.data.clientVisible == true);
+          allow write: if false; // sent through the inbox; changed by amendReport
+
+          match /revisions/{revId} {
+            allow read: if manages(cid, sid);
+            allow write: if false;
+          }
+        }
+
+        // --------------------------------------------------------- message board
+        match /messages/{mid} {
+          allow read: if teamOn(cid, sid);
+          allow create: if manages(cid, sid)
+            && data().siteId == sid
+            && data().fromId == me()
+            && str(data().title, 1, 120)
+            && str(data().body, 1, 10000)
+            && now(data().createdAt)
+            && notDisabled(cid);
+          allow update: if manages(cid, sid)
+            && data().siteId == sid
+            && data().fromId == resource.data.fromId
+            && data().createdAt == resource.data.createdAt
+            && str(data().title, 1, 120)
+            && str(data().body, 1, 10000)
+            && notDisabled(cid);
+          allow delete: if manages(cid, sid);
+
+          // one "read" per person; can't be changed or removed
+          match /reads/{uid} {
+            allow get: if teamOn(cid, sid) && (uid == me() || manages(cid, sid));
+            allow list: if manages(cid, sid);
+            allow create: if teamOn(cid, sid) && uid == me()
+              && keysOnly(['at', 'name']) && now(data().at) && str(data().name, 1, 80);
+            allow update, delete: if false;
+          }
+        }
+
+        // --------------------------------------------- post & escalation orders
+        match /postOrders/{pid} {
+          allow read: if teamOn(cid, sid);
+          allow create: if manages(cid, sid)
+            && data().siteId == sid
+            && str(data().title, 1, 120)
+            && str(data().body, 1, 10000)
+            && data().version == 1
+            && now(data().updatedAt) && data().updatedBy == me()
+            && notDisabled(cid);
+          // every edit bumps the version so officers must acknowledge again
+          allow update: if manages(cid, sid)
+            && data().siteId == sid
+            && str(data().title, 1, 120)
+            && str(data().body, 1, 10000)
+            && data().version == resource.data.version + 1
+            && now(data().updatedAt) && data().updatedBy == me()
+            && notDisabled(cid);
+          allow delete: if manages(cid, sid);
+
+          match /acks/{uid} {
+            allow get: if teamOn(cid, sid) && (uid == me() || manages(cid, sid));
+            allow list: if manages(cid, sid);
+            // ack the version that's current right now, never a future one
+            allow create, update: if staffOn(cid, sid) && uid == me()
+              && keysOnly(['version', 'at', 'name'])
+              && now(data().at) && str(data().name, 1, 80)
+              && data().version == get(/databases/$(database)/documents/companies/$(cid)/sites/$(sid)/postOrders/$(pid)).data.version;
+            allow delete: if false;
+          }
+        }
+
+        // ---------------------------------------------------- emergency contacts
+        match /contacts/{id} {
+          allow read: if teamOn(cid, sid);
+          allow create, update: if manages(cid, sid)
+            && data().siteId == sid
+            && str(data().name, 1, 80)
+            && str(data().phone, 7, 16) && data().phone.matches('^\\+?[0-9]{7,15}$')
+            && optStr('note', 500)
+            && notDisabled(cid);
+          allow delete: if manages(cid, sid);
+        }
+
+        // ------------------------------------------------------------ pass-downs
+        // outgoing officer hands over; the receiving officer confirms or disputes
+        match /passdowns/{id} {
+          allow read: if manages(cid, sid)
+            || (staffOn(cid, sid) && (resource.data.fromId == me() || resource.data.toId == me()));
+          allow create: if staffOn(cid, sid)
+            && data().siteId == sid
+            && data().fromId == me()
+            && data().toId is string && data().toId != me()
+            && data().status == 'pending'
+            && data().items is list && data().items.size() <= 30
+            && optStr('notes', 1000)
+            && now(data().at)
+            && keysOnly(['siteId', 'fromId', 'fromName', 'toId', 'toName', 'items', 'notes', 'at', 'status'])
+            && notDisabled(cid);
+          allow update: if staffOn(cid, sid)
+            && resource.data.toId == me()
+            && resource.data.status == 'pending'
+            && data().status in ['confirmed', 'disputed']
+            && changedOnly(['status', 'received', 'missing', 'confirmNote', 'confirmedAt'])
+            && now(data().confirmedAt)
+            && notDisabled(cid);
+          allow delete: if false;
+        }
+
+        // ----------------------------------------------------------- GPS points
+        // written by the officer's phone while on duty; deleted automatically (TTL on expireAt).
+        // The app sets expireAt = its time + 30 days; a point synced late from offline still fits the window.
+        match /locations/{id} {
+          allow read: if manages(cid, sid) || (staffOn(cid, sid) && resource.data.officerId == me());
+          allow create: if staffOn(cid, sid)
+            && keysOnly(['siteId', 'officerId', 'officerName', 'lat', 'lng', 'acc', 'deviceAt', 'serverAt', 'event', 'expireAt'])
+            && data().siteId == sid
+            && data().officerId == me()
+            && data().lat is number && data().lat >= -90 && data().lat <= 90
+            && data().lng is number && data().lng >= -180 && data().lng <= 180
+            && data().acc is number && data().acc >= 0
+            && data().deviceAt is timestamp
+            && data().event in ['track', 'scan', 'report', 'signin', 'signout']
+            && now(data().serverAt)
+            && data().expireAt is timestamp
+            && data().expireAt > request.time + duration.value(1, 'd')
+            && data().expireAt <= request.time + duration.value(31, 'd')
+            && notDisabled(cid);
+          allow update, delete: if false;
+        }
+
+        // -------------------------------------------------------- briefing acks
+        // id = {uid}_{shiftId}: once per officer per shift
+        match /briefingAcks/{id} {
+          allow get: if staffOn(cid, sid) && id.matches(me() + '_.+');
+          allow list: if manages(cid, sid);
+          allow create: if staffOn(cid, sid)
+            && id == me() + '_' + data().shiftId
+            && keysOnly(['uid', 'siteId', 'shiftId', 'at'])
+            && data().uid == me()
+            && data().siteId == sid
+            && str(data().shiftId, 3, 40)
+            && now(data().at);
+          allow update, delete: if false;
+        }
+      }
+    }
+  }
+}

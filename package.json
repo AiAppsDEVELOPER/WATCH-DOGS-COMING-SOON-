@@ -1,0 +1,25 @@
+{
+  "name": "apex-watch-dogs",
+  "version": "2.0.0",
+  "private": true,
+  "description": "Apex Watch Dogs v2 — guard tours, NFC checkpoints, reports and client portal",
+  "author": "Eddy Alvarado",
+  "license": "UNLICENSED",
+  "workspaces": [
+    "packages/shared",
+    "functions",
+    "apps/web",
+    "scripts",
+    "tests/rules"
+  ],
+  "scripts": {
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "test": "npm run test -w packages/shared -w functions -w apps/web",
+    "test:rules": "npm test -w tests/rules",
+    "build": "npm run build -w packages/shared && npm run build -w functions && npm run build -w apps/web",
+    "dev": "npm run dev -w apps/web"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}
